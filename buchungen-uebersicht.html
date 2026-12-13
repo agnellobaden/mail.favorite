@@ -2308,6 +2308,7 @@
                 <button onclick="window.location.href='tageseinnahmen.html';">💶 Tageseinnahmen</button>
                 <button onclick="window.location.href='kassenbuch.html';">🧾 Kassenbuch</button>
                 <button onclick="window.location.href='kontoauszug.html';">🏦 Kontoauszug</button>
+                <button onclick="closeBurgerMenu(); window.ZuBezahlen && ZuBezahlen.open();">💸 Zu bezahlen (meine Rechnungen)</button>
                 <button onclick="window.location.href='steuerreport.html';">📊 Steuerreport</button>
 
                 <div class="group-label">Daten</div>
@@ -8661,5 +8662,7 @@
         document.addEventListener('DOMContentLoaded', updatePushButtonLabel);
         updatePushButtonLabel();
     </script>
+    <!-- 💸 Zu bezahlen: eigene Rechnungen mit QR-Code (siehe js/zu-bezahlen.js) -->
+    <script src="js/zu-bezahlen.js"></script>
 </body>
 </html>

@@ -316,6 +316,13 @@
 
         <!-- Statistik-Karten -->
         <div class="stats-grid">
+            <div class="stat-card" id="zbDashCard" style="background: linear-gradient(135deg, #55efc4 0%, #00b894 100%); color: white;" onclick="window.location.href='buchungen-uebersicht.html?zuBezahlen=1'" title="Klicken um deine Rechnungen zum Bezahlen (mit QR-Code) zu öffnen">
+                <div class="stat-icon">💸</div>
+                <div class="stat-label" style="color: rgba(255,255,255,0.95);">Zu bezahlen (meine Rechnungen)</div>
+                <div class="stat-value" id="zbDashCount" style="color: white;">–</div>
+                <div class="stat-label" id="zbDashInfo" style="color: rgba(255,255,255,0.95);">antippen zum Öffnen</div>
+            </div>
+
             <div class="stat-card danger" onclick="window.location.href='buchungen-uebersicht.html?filter=overdue'" title="Klicken um überfällige Rechnungen anzuzeigen">
                 <div class="stat-icon">⚠️</div>
                 <div class="stat-label">Überfällige Rechnungen</div>
@@ -900,6 +907,33 @@
         function toggleMonthlyRevenue() {
             toggleSection('monthlyRevenueChart', 'monthlyRevenueToggle');
         }
+    </script>
+    <!-- 💸 Zu bezahlen: Kachel-Zahlen aus dem Zwischenspeicher der Buchungsübersicht -->
+    <script>
+    (function () {
+        function upd() {
+            try {
+                var c = JSON.parse(localStorage.getItem('eisfavorite_zuBezahlen_cache') || 'null');
+                if (!c || !Array.isArray(c.items)) return;
+                var t = new Date(); t.setHours(0, 0, 0, 0);
+                var open = c.items.filter(function (x) { return (x.status || 'offen') === 'offen'; });
+                var sum = 0, over = 0;
+                open.forEach(function (x) {
+                    var b = x.betrag; if (typeof b !== 'number') { b = String(b || '').replace(/[^\d,.-]/g, ''); b = b.indexOf(',') >= 0 ? parseFloat(b.replace(/\./g, '').replace(',', '.')) : parseFloat(b); }
+                    sum += b || 0;
+                    var m = String(x.faellig || '').match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+                    if (m && new Date(+m[3], +m[2] - 1, +m[1]) <= t) over++;
+                });
+                document.getElementById('zbDashCount').textContent = open.length;
+                document.getElementById('zbDashInfo').textContent = open.length
+                    ? sum.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €' + (over ? ' · ' + over + ' fällig/überfällig' : '')
+                    : 'alles bezahlt ✓';
+                if (over) document.getElementById('zbDashCard').style.background = 'linear-gradient(135deg, #ff7675 0%, #d63031 100%)';
+                else if (open.length) document.getElementById('zbDashCard').style.background = 'linear-gradient(135deg, #fdcb6e 0%, #e17055 100%)';
+            } catch (e) {}
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', upd); else upd();
+    })();
     </script>
 </body>
 </html>
