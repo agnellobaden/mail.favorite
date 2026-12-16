@@ -717,6 +717,37 @@
             border-bottom: 2px solid #f0f0f0;
         }
 
+        .foto-import {
+            border: 2px dashed #667eea;
+            border-radius: 12px;
+            background: #f5f6ff;
+            padding: 14px 16px;
+            margin-bottom: 18px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            flex-wrap: wrap;
+            cursor: pointer;
+            transition: background 0.2s, border-color 0.2s;
+        }
+        .foto-import:hover, .foto-import.dragover { background: #e9ecff; border-color: #4c5fd5; }
+        .foto-import .foto-import-icon { font-size: 2em; line-height: 1; }
+        .foto-import .foto-import-text { flex: 1; min-width: 200px; }
+        .foto-import .foto-import-text strong { display: block; color: #4c5fd5; font-size: 1.05em; }
+        .foto-import .foto-import-text small { color: #666; }
+        .foto-import.busy { cursor: progress; opacity: 0.85; }
+        .foto-import-status { width: 100%; font-size: 0.92em; font-weight: 600; }
+        .foto-import-status.ok { color: #1E8C4E; }
+        .foto-import-status.err { color: #d63031; }
+        .foto-import-status.warn { color: #b26a00; }
+        .foto-import-preview { width: 100%; display: flex; gap: 8px; flex-wrap: wrap; }
+        .foto-import-preview:empty { display: none; }
+        .foto-import-preview img { max-height: 160px; max-width: 100%; border-radius: 8px; border: 1px solid #ccd; cursor: zoom-in; background: #fff; }
+        .foto-filled { background: #fff8d6 !important; border-color: #f0c419 !important; }
+        body.dark-mode .foto-import { background: #2a2d45; }
+        body.dark-mode .foto-import .foto-import-text small { color: #bbb; }
+        body.dark-mode .foto-filled { background: #4a4320 !important; }
+
         .form-header h2 {
             color: #333;
             margin: 0;
@@ -2101,6 +2132,8 @@
 <body>
     <div id="__authGate" style="position:fixed;inset:0;background:#fff;z-index:999999;display:flex;align-items:center;justify-content:center;font-family:'Segoe UI',sans-serif;color:#667eea;font-weight:700;font-size:1.1em;">🔒 Prüfe Anmeldung...</div>
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="js/termin-parser.js"></script>
+    <script src="js/foto-aufbereitung.js"></script>
     <script>
         (function() {
             var __cfg = {
@@ -2503,6 +2536,16 @@
                 <button class="close-btn" id="closeFormBtn">&times;</button>
             </div>
             <form id="bookingForm">
+                <div class="foto-import" id="fotoImport" role="button" tabindex="0" title="Foto, Screenshot oder Brief hochladen - die Daten werden automatisch eingetragen">
+                    <span class="foto-import-icon">📷</span>
+                    <span class="foto-import-text">
+                        <strong>Aus Foto, Screenshot oder Brief ausfüllen</strong>
+                        <small>Antippen zum Fotografieren/Auswählen, Datei hierher ziehen oder Screenshot mit Strg+V einfügen. Läuft kostenlos direkt im Browser (wie bei den Belegen).</small>
+                    </span>
+                    <input type="file" id="fotoImportInput" accept="image/*" multiple style="display: none;">
+                    <div class="foto-import-status" id="fotoImportStatus" style="display: none;"></div>
+                    <div class="foto-import-preview" id="fotoImportPreview"></div>
+                </div>
                 <div class="form-grid">
                     <div class="form-group">
                         <label for="formStatus">Status *</label>
@@ -4799,8 +4842,286 @@
             });
         });
 
+        // ===== Termin aus Foto/Screenshot/Brief =====
+        // Texterkennung (tesseract.js, Deutsch) läuft kostenlos direkt im
+        // Browser - wie bei den Belegen (match-scans.js), keine API. Aus dem
+        // erkannten Text werden Name, Datum, Uhrzeit, Adresse usw. per Muster
+        // herausgesucht und gelb markiert ins Formular eingetragen. Gespeichert
+        // wird erst beim Klick auf "Speichern" - vorher alles in Ruhe prüfen.
+        // Gedruckte Briefe und Screenshots klappen gut, Handschrift nur bei
+        // sehr deutlicher Schrift.
+        const FOTO_MAX_SIDE = 2000;
+
+        function setFotoStatus(text, kind) {
+            const el = document.getElementById('fotoImportStatus');
+            el.style.display = text ? 'block' : 'none';
+            el.className = 'foto-import-status' + (kind ? ' ' + kind : '');
+            el.textContent = text || '';
+        }
+
+        // Bild laden und für die Texterkennung aufbereiten (js/foto-aufbereitung.js):
+        // auch dunkle Fotos, Schatten und Dark-Mode-Screenshots
+        async function prepareFotoFile(file) {
+            if (!file.type.startsWith('image/')) throw new Error(file.name + ' ist kein Bild (PDF bitte als Screenshot).');
+            const url = URL.createObjectURL(file);
+            try {
+                const img = await new Promise((resolve, reject) => {
+                    const i = new Image();
+                    i.onload = () => resolve(i);
+                    i.onerror = () => reject(new Error(file.name + ' konnte nicht geöffnet werden (iPhone-HEIC? Bitte als JPG/Screenshot).'));
+                    i.src = url;
+                });
+                return window.prepareOcrVariants(img, FOTO_MAX_SIDE);
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+        }
+
+        let tesseractLoading = null;
+        function loadTesseract() {
+            if (window.Tesseract) return Promise.resolve(window.Tesseract);
+            if (!tesseractLoading) {
+                tesseractLoading = new Promise((resolve, reject) => {
+                    const script = document.createElement('script');
+                    script.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+                    script.onload = () => resolve(window.Tesseract);
+                    script.onerror = () => { tesseractLoading = null; reject(new Error('Texterkennung konnte nicht geladen werden (Internet?).')); };
+                    document.head.appendChild(script);
+                });
+            }
+            return tesseractLoading;
+        }
+
+        // Liest alle Bilder - erst in der normalen Fassung; reicht das nicht
+        // (isGoodEnough), zusätzlich in der aufgehellten/schattenfreien Fassung.
+        // Gibt pro Durchgang den Text und eine Güte zurück (Zeichen in sicher
+        // erkannten Wörtern - abgeschnittene Zeilen im Schatten zählen wenig).
+        async function recognizeFotoText(files, onProgress, isGoodEnough) {
+            const Tesseract = await loadTesseract();
+            let pass = 0;
+            const worker = await Tesseract.createWorker('deu', 1, {
+                logger: m => { if (m.status === 'recognizing text' && onProgress) onProgress(m.progress, pass); }
+            });
+            try {
+                const prepared = [];
+                for (const file of files) prepared.push(await prepareFotoFile(file));
+                const results = [];
+                for (pass = 0; pass < prepared[0].length; pass++) {
+                    const parts = [];
+                    let quality = 0;
+                    for (const variants of prepared) {
+                        // Zeitlimit, damit ein extrem verrauschtes Bild nie hängen bleibt
+                        let timer;
+                        const { data } = await Promise.race([
+                            worker.recognize(variants[pass].canvas),
+                            new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('Das Bild ist zu unruhig - bitte etwas näher und mit mehr Licht fotografieren.')), 60000); })
+                        ]).finally(() => clearTimeout(timer));
+                        parts.push(data.text || '');
+                        quality += (data.words || []).filter(w => w.confidence >= 70).reduce((n, w) => n + w.text.length, 0);
+                    }
+                    results.push({ text: parts.join('\n'), quality });
+                    if (!prepared.some(v => v.uneven) && isGoodEnough(results[pass].text)) break;
+                }
+                return results;
+            } finally {
+                await worker.terminate();
+            }
+        }
+
+        const FOTO_KEY_FIELDS = { name: 'Name', phone: 'Telefon', date: 'Datum', timeStart: 'Uhrzeit', guests: 'Gäste', city: 'Adresse' };
+
+        // Ergebnisse mehrerer Durchgänge zusammenführen: der am sichersten
+        // gelesene Durchgang zählt, fehlende Felder kommen aus dem anderen.
+        function mergeFotoResults(results, qualities) {
+            const order = results.map((r, i) => i).sort((a, b) => qualities[b] - qualities[a]);
+            const best = order[0];
+            const merged = Object.assign({}, results[best]);
+            order.slice(1).forEach(i => {
+                Object.keys(results[i]).forEach(k => { if (k !== 'unclear' && !merged[k] && results[i][k]) merged[k] = results[i][k]; });
+            });
+            const missing = Object.keys(FOTO_KEY_FIELDS).filter(k => !merged[k]).map(k => FOTO_KEY_FIELDS[k]);
+            const otherHints = String(results[best].unclear || '').split(' · ').filter(h => h && !h.startsWith('nicht gefunden'));
+            merged.unclear = (missing.length ? ['nicht gefunden: ' + missing.join(', ')] : []).concat(otherHints).join(' · ');
+            return { fields: merged, bestIndex: best };
+        }
+
+        function fillFotoField(id, value) {
+            const el = document.getElementById(id);
+            const v = String(value == null ? '' : value).trim();
+            if (!el || !v) return false;
+            if (el.type === 'number') {
+                const n = parseFloat(v.replace(',', '.'));
+                if (!isFinite(n)) return false;
+                el.value = n;
+            } else if (el.type === 'date') {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+                el.value = v;
+            } else if (el.type === 'time') {
+                const m = v.match(/^(\d{1,2}):(\d{2})/);
+                if (!m) return false;
+                el.value = m[1].padStart(2, '0') + ':' + m[2];
+            } else {
+                el.value = v;
+            }
+            el.classList.add('foto-filled');
+            return true;
+        }
+
+        function applyFotoFlavors(text) {
+            const wanted = String(text || '').split(/[,;\n]+/).map(t => t.trim().toLowerCase()).filter(Boolean);
+            if (!wanted.length) return false;
+            const boxes = Array.from(document.querySelectorAll('.ice-flavor-checkbox'));
+            boxes.forEach(b => { b.checked = false; });
+            let matched = 0;
+            wanted.forEach(w => {
+                if (matched >= 3) return;
+                const box = boxes.find(b => {
+                    const name = b.value.replace(/^[^A-Za-zÄÖÜäöüß]+/, '').toLowerCase();
+                    return name === w || name.includes(w) || w.includes(name);
+                });
+                if (box && !box.checked) { box.checked = true; matched++; }
+            });
+            if (matched === wanted.length) {
+                updateIceFlavorsSelection();
+            } else {
+                // nicht alle Sorten im Sortiment gefunden -> wörtlich übernehmen
+                boxes.forEach(b => { b.checked = false; });
+                updateIceFlavorsSelection();
+                document.getElementById('formWunschsorten').value = text;
+                document.getElementById('selectedFlavorsDisplay').innerHTML = '<span>📝 Manuell: ' + escapeFotoHtml(text) + '</span>';
+            }
+            document.getElementById('formWunschsorten').classList.add('foto-filled');
+            return true;
+        }
+
+        function escapeFotoHtml(t) {
+            return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        async function importBookingFromFiles(fileList) {
+            const files = Array.from(fileList || []).slice(0, 4);
+            if (!files.length) return;
+            const box = document.getElementById('fotoImport');
+            if (box.classList.contains('busy')) return;
+            box.classList.add('busy');
+            setFotoStatus('⏳ Texterkennung wird geladen … (beim ersten Mal ca. 10 Sekunden)', '');
+            try {
+                // Vorschau zum Vergleichen (antippen = groß in neuem Tab)
+                const preview = document.getElementById('fotoImportPreview');
+                preview.innerHTML = '';
+                files.forEach(file => {
+                    const url = URL.createObjectURL(file);
+                    const img = document.createElement('img');
+                    img.src = url;
+                    img.alt = 'Vorlage';
+                    img.title = 'Zum Vergrößern antippen';
+                    img.addEventListener('click', e => { e.stopPropagation(); window.open(url, '_blank'); });
+                    preview.appendChild(img);
+                });
+                const parseOpts = {
+                    today: new Date(),
+                    flavorNames: Array.from(document.querySelectorAll('.ice-flavor-checkbox')).map(b => b.value.replace(/^[^A-Za-zÄÖÜäöüß]+/, ''))
+                };
+                const texts = await recognizeFotoText(files, (p, pass) => {
+                    setFotoStatus('⏳ Lese Text' + (pass ? ' (2. Durchgang: aufgehellt, ohne Schatten)' : '') + ' … ' + Math.round(p * 100) + ' %', '');
+                }, t => {
+                    const r = window.parseBookingText(t, parseOpts);
+                    return Object.keys(FOTO_KEY_FIELDS).every(k => r[k]);
+                });
+                if (!texts.some(t => t.text.trim())) throw new Error('Kein Text erkannt - bitte schärferes/helleres Foto versuchen.');
+                const merged = mergeFotoResults(texts.map(t => window.parseBookingText(t.text, parseOpts)), texts.map(t => t.quality));
+                const f = merged.fields;
+                const text = texts[merged.bestIndex].text;
+                const filled = [
+                    fillFotoField('formName', f.name),
+                    fillFotoField('formCompany', f.company),
+                    fillFotoField('formEmail', f.email),
+                    fillFotoField('formPhone', f.phone),
+                    fillFotoField('formDate', f.date),
+                    fillFotoField('formTime', f.timeStart),
+                    fillFotoField('formTimeEnd', f.timeEnd),
+                    fillFotoField('formGuests', f.guests),
+                    fillFotoField('formKugelPerGuest', f.scoopsPerGuest),
+                    fillFotoField('formStreet', f.street),
+                    fillFotoField('formPLZ', f.plz),
+                    fillFotoField('formCity', f.city),
+                    fillFotoField('formLocation', f.location)
+                ].filter(Boolean).length;
+
+                if (f.billingStreet || f.billingCity || f.billingCompany) {
+                    document.getElementById('formUseBillingAddress').checked = true;
+                    toggleBillingAddressArea();
+                    fillFotoField('formBillingCompany', f.billingCompany);
+                    fillFotoField('formBillingStreet', f.billingStreet);
+                    fillFotoField('formBillingPLZ', f.billingPlz);
+                    fillFotoField('formBillingCity', f.billingCity);
+                }
+                applyFotoFlavors(f.flavors);
+
+                const notesEl = document.getElementById('formNotizen');
+                const extra = [f.notes ? String(f.notes).trim() : '',
+                    '📷 Aus Foto/Brief übernommen am ' + new Date().toLocaleDateString('de-DE') + ' - erkannter Text:',
+                    text.trim().replace(/\n{3,}/g, '\n\n').slice(0, 2000)]
+                    .filter(Boolean).join('\n');
+                notesEl.value = notesEl.value.trim() ? notesEl.value.trim() + '\n\n' + extra : extra;
+                notesEl.classList.add('foto-filled');
+
+                // Entfernung gleich mitberechnen, wenn ein Ort erkannt wurde
+                if (f.city && !document.getElementById('formDistance').value) {
+                    const distBtn = document.querySelector('button[onclick^="calculateDistanceFromKuppenheim"]');
+                    if (distBtn) calculateDistanceFromKuppenheim(distBtn);
+                }
+
+                const unclear = String(f.unclear || '').trim();
+                setFotoStatus(unclear
+                    ? '✅ ' + filled + ' Felder eingetragen (gelb markiert). ⚠️ ' + unclear + ' - bitte ergänzen (der erkannte Text steht unten in den Notizen).'
+                    : '✅ ' + filled + ' Felder eingetragen (gelb markiert) - bitte kurz prüfen und dann speichern.',
+                    unclear ? 'warn' : 'ok');
+            } catch (err) {
+                console.error('Foto-Import fehlgeschlagen:', err);
+                setFotoStatus('❌ ' + err.message, 'err');
+            } finally {
+                box.classList.remove('busy');
+                document.getElementById('fotoImportInput').value = '';
+            }
+        }
+
+        (function setupFotoImport() {
+            const box = document.getElementById('fotoImport');
+            const input = document.getElementById('fotoImportInput');
+            box.addEventListener('click', e => { if (e.target !== input) input.click(); });
+            box.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+            input.addEventListener('change', () => importBookingFromFiles(input.files));
+            box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('dragover'); });
+            box.addEventListener('dragleave', () => box.classList.remove('dragover'));
+            box.addEventListener('drop', e => {
+                e.preventDefault();
+                box.classList.remove('dragover');
+                importBookingFromFiles(e.dataTransfer.files);
+            });
+            // Screenshot direkt aus der Zwischenablage (Strg+V), solange das Formular offen ist
+            document.addEventListener('paste', e => {
+                if (document.getElementById('formModal').style.display !== 'block') return;
+                const images = Array.from(e.clipboardData ? e.clipboardData.files : []).filter(f => f.type.startsWith('image/'));
+                if (!images.length) return;
+                e.preventDefault();
+                importBookingFromFiles(images);
+            });
+            // Gelbe Markierung verschwindet, sobald ein Feld von Hand geändert wird
+            document.getElementById('bookingForm').addEventListener('input', e => {
+                if (e.target.classList) e.target.classList.remove('foto-filled');
+            });
+        })();
+
+        function resetFotoImport() {
+            setFotoStatus('', '');
+            document.getElementById('fotoImportPreview').innerHTML = '';
+            document.querySelectorAll('#bookingForm .foto-filled').forEach(el => el.classList.remove('foto-filled'));
+        }
+
         // Formular-Event-Handler
         document.getElementById('addBookingBtn').addEventListener('click', function() {
+            resetFotoImport();
             currentEditingBookingId = null;
             document.querySelector('#formModal h2').textContent = 'Neue Buchung hinzufügen';
 
@@ -6564,6 +6885,7 @@
             }
 
             // Formular öffnen
+            resetFotoImport();
             document.getElementById('formModal').style.display = 'block';
 
             // E-Mail Chat im Formular anzeigen

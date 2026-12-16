@@ -296,7 +296,7 @@
 
             var q = document.getElementById('search').value.trim().toLowerCase();
             var list = filter === 'confirmed' ? confirmed : filter === 'pending' ? pending : subscribers;
-            if (q) list = list.filter(function(s) { return String(s.email || '').toLowerCase().indexOf(q) !== -1; });
+            if (q) list = list.filter(function(s) { return (String(s.email || '') + ' ' + String(s.firstName || '')).toLowerCase().indexOf(q) !== -1; });
 
             var el = document.getElementById('list');
             if (!list.length) {
@@ -309,7 +309,7 @@
                     ? 'bestätigt ' + fmt(toDate(s.confirmedAt))
                     : 'angemeldet ' + fmt(toDate(s.createdAt));
                 return '<div class="row">' +
-                    '<span class="email">' + escapeHtml(s.email || '') + '</span>' +
+                    '<span class="email">' + (s.firstName ? '<strong>' + escapeHtml(s.firstName) + '</strong> · ' : '') + escapeHtml(s.email || '') + '</span>' +
                     (isConf && hasLead(s) ? '<span class="badge lead">📇 in Akquise</span>' : '') +
                     '<span class="badge ' + (isConf ? 'confirmed' : 'pending') + '">' + (isConf ? '✅ Bestätigt' : '⏳ Wartet') + '</span>' +
                     '<span class="date">' + when + '</span>' +
@@ -335,6 +335,7 @@
             todo.forEach(function(s) {
                 batch.set(db.collection('marketingLeads').doc('newsletter-' + s.id), {
                     name: s.email,
+                    contactPerson: s.firstName || '',
                     category: 'newsletter',
                     email: s.email,
                     sourceType: 'newsletterSubscribers',
@@ -370,9 +371,9 @@
         }
 
         function exportCsv() {
-            var rows = [['E-Mail', 'Status', 'Angemeldet', 'Bestätigt']];
+            var rows = [['Vorname', 'E-Mail', 'Status', 'Angemeldet', 'Bestätigt']];
             subscribers.forEach(function(s) {
-                rows.push([s.email || '', s.status === 'confirmed' ? 'bestätigt' : 'wartet', fmt(toDate(s.createdAt)), fmt(toDate(s.confirmedAt))]);
+                rows.push([s.firstName || '', s.email || '', s.status === 'confirmed' ? 'bestätigt' : 'wartet', fmt(toDate(s.createdAt)), fmt(toDate(s.confirmedAt))]);
             });
             var csv = rows.map(function(r) { return r.map(function(v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(';'); }).join('\n');
             var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
