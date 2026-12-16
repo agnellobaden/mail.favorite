@@ -3296,7 +3296,11 @@
 
                 // Scroll-Position wiederherstellen nach kurzer Verzögerung
                 setTimeout(() => {
-                    if (state.scrollPosition) {
+                    // Nicht an die alte Stelle springen, wenn gerade "Zu bezahlen" geöffnet wird
+                    // (sonst landet man am Handy auf einer leeren, schwarzen Stelle)
+                    const zbAktiv = new URLSearchParams(location.search).get('zuBezahlen') ||
+                        document.getElementById('zbSection')?.classList.contains('show');
+                    if (state.scrollPosition && !zbAktiv) {
                         window.scrollTo(0, state.scrollPosition);
                     }
                 }, 200);

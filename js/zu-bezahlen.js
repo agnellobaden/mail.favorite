@@ -482,7 +482,7 @@
         const sec = document.getElementById('zbSection');
         if (sec) sec.classList.toggle('show', sectionOpen);
         if (sectionOpen) {
-            sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            scrollToSection(true);
             // Beim Öffnen automatisch neue Rechnungen aus der Tabelle holen -
             // aber nur, wenn das ohne Google-Fenster geht (schon angemeldet) oder
             // der Nutzer gerade selbst geklickt hat. Sonst blockiert der Browser
@@ -492,6 +492,20 @@
             if (hasToken || userClicked) refresh(document.getElementById('zbRefresh'));
             else setHint('Zum Laden neuer Rechnungen oben auf „🔄 Aktualisieren“ tippen.');
         }
+    }
+
+    // Zum Bereich "Zu bezahlen" runterscrollen (offene Menüs/Fenster vorher schließen,
+    // damit am Handy kein schwarzes/leeres Bild stehen bleibt)
+    function scrollToSection(smooth) {
+        const sec = document.getElementById('zbSection');
+        if (!sec || !sec.classList.contains('show')) return;
+        document.querySelectorAll('#zbModal').forEach(m => m.remove());
+        document.getElementById('burgerDropdown')?.classList.remove('active');
+        document.body.style.overflow = '';
+        document.documentElement.style.overflow = '';
+        const top = sec.getBoundingClientRect().top + window.pageYOffset - 10;
+        try { window.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' }); }
+        catch (e) { window.scrollTo(0, Math.max(0, top)); }
     }
 
     function dueBadge(it) {
@@ -559,9 +573,14 @@
         loadCache();
         render();
         startFirestore();
-        window.ZuBezahlen = { refresh: () => refresh(document.getElementById('zbRefresh')), open: () => { if (!sectionOpen) toggleSection(); } };
+        window.ZuBezahlen = { refresh: () => refresh(document.getElementById('zbRefresh')), open: () => { if (!sectionOpen) toggleSection(); else scrollToSection(true); } };
         // Vom Dashboard aus (?zuBezahlen=1): Bereich direkt öffnen
-        try { if (new URLSearchParams(location.search).get('zuBezahlen')) setTimeout(() => window.ZuBezahlen.open(), 400); } catch (e) {}
+        try {
+            if (new URLSearchParams(location.search).get('zuBezahlen')) {
+                setTimeout(() => window.ZuBezahlen.open(), 400);
+                [1200, 2500, 4000].forEach(t => setTimeout(() => scrollToSection(false), t));
+            }
+        } catch (e) {}
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
