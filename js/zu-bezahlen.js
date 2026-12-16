@@ -281,7 +281,17 @@
             }
             return;
         }
-        alert('❌ ' + (e && e.message ? e.message : e));
+        const msg = e && e.message ? e.message : String(e);
+        if (/popup_failed_to_open|popup_closed/.test(msg)) {
+            setHint('Google-Anmeldefenster wurde nicht geöffnet. Bitte oben auf „🔄 Aktualisieren“ tippen' +
+                (/popup_failed_to_open/.test(msg) ? ' (und Pop-ups für diese Seite erlauben, falls der Browser fragt).' : '.'));
+            return;
+        }
+        alert('❌ ' + msg);
+    }
+    function setHint(text) {
+        const foot = document.getElementById('zbFoot');
+        if (foot) { foot.textContent = '⚠️ ' + text; foot.style.color = '#b26a00'; }
     }
 
     // ---------- QR-Code (GiroCode) ----------
@@ -473,8 +483,14 @@
         if (sec) sec.classList.toggle('show', sectionOpen);
         if (sectionOpen) {
             sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            // Beim Öffnen automatisch neue Rechnungen aus der Tabelle holen
-            refresh(document.getElementById('zbRefresh'));
+            // Beim Öffnen automatisch neue Rechnungen aus der Tabelle holen -
+            // aber nur, wenn das ohne Google-Fenster geht (schon angemeldet) oder
+            // der Nutzer gerade selbst geklickt hat. Sonst blockiert der Browser
+            // das Anmelde-Fenster (popup_failed_to_open).
+            const hasToken = token && Date.now() < tokenExpires - 60000;
+            const userClicked = !navigator.userActivation || navigator.userActivation.isActive;
+            if (hasToken || userClicked) refresh(document.getElementById('zbRefresh'));
+            else setHint('Zum Laden neuer Rechnungen oben auf „🔄 Aktualisieren“ tippen.');
         }
     }
 
@@ -532,6 +548,7 @@
             }).join('');
         }
         const foot = document.getElementById('zbFoot');
+        if (foot) foot.style.color = '';
         if (foot) foot.textContent = (lastSync ? 'Zuletzt mit der Rechnungsliste abgeglichen: ' + lastSync + '. ' : '') +
             'Neue Rechnungen trägt die tägliche Prüfung (7:12 Uhr) in die Rechnungsliste ein.';
     }
