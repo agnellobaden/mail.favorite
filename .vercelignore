@@ -1,0 +1,16 @@
+# Nie auf Vercel hochladen (privat / Zugangsdaten)
+node_modules
+.git
+.claude
+email-import-service
+_ARCHIV-ALTE-BACKUPS-*
+kontoauszuege
+scan
+.env
+*.py
+*.bat
+*.vbs
+*.csv
+*.CSV
+requirements.txt
+buchungen-uebersicht-SNAPSHOT-*

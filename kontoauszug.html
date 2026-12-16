@@ -563,7 +563,7 @@
                 <tr${e.scanFile ? ' style="background:#eafaf0;"' : ''}>
                     <td>${e.date || e.dateIso || '-'}</td>
                     <td>${e.buchungstext || '-'}</td>
-                    <td>${(e.empfaenger ? e.empfaenger + ' - ' : '') + (e.verwendungszweck || '')}${!isEinnahme ? kundeCell(e) : ''}</td>
+                    <td>${(e.empfaenger ? e.empfaenger + ' - ' : '') + (e.verwendungszweck || '')}${kundeCell(e)}</td>
                     <td class="amount-cell">${amountHtml}</td>
                     <td>${categoryHtml}</td>
                     <td>${kategorieHtml}</td>

@@ -565,6 +565,16 @@
             color: white;
         }
 
+        .card-button.review {
+            background: linear-gradient(135deg, #f7b733 0%, #fc4a1a 100%);
+            color: white;
+        }
+
+        .card-button.review.done {
+            background: #eceff1;
+            color: #607d8b;
+        }
+
         .card-button:hover {
             transform: translateY(-2px);
             box-shadow: 0 4px 12px rgba(0,0,0,0.2);
@@ -2337,12 +2347,12 @@
                 <button onclick="window.location.href='rechnungsarchiv.html';">🗂️ Rechnungsarchiv</button>
                 <button onclick="window.location.href='adressverwaltung.html';">📇 Adressverwaltung</button>
                 <button onclick="window.location.href='strichliste-frei.html';">🧮 Freier Verkauf (ohne Buchung)</button>
-                <button onclick="window.location.href='beleg-hochladen.html';">📸 Beleg hochladen</button>
+                <button onclick="window.location.href='beleg-hochladen.html';">📸 Beleg fotografieren / hochladen</button>
                 <button onclick="window.location.href='tageseinnahmen.html';">💶 Tageseinnahmen</button>
                 <button onclick="window.location.href='kassenbuch.html';">🧾 Kassenbuch</button>
                 <button onclick="window.location.href='kontoauszug.html';">🏦 Kontoauszug</button>
                 <button onclick="closeBurgerMenu(); window.ZuBezahlen && ZuBezahlen.open();">💸 Zu bezahlen (meine Rechnungen)</button>
-                <button onclick="window.location.href='steuerreport.html';">📊 Steuerreport</button>
+                <button onclick="window.location.href='steuerreport.html';">📊 Steuerreport (Gewinn &amp; Umsatzsteuer)</button>
 
                 <div class="group-label">Daten</div>
                 <button onclick="openFirebaseSetup(); closeBurgerMenu();" id="firebaseSyncBtn">🔄 Synchronisation einrichten</button>
@@ -2370,6 +2380,7 @@
                 <button onclick="window.location.href='strichliste-frei.html'" title="Freier Verkauf (ohne Buchung)" style="width: 46px; height: 46px; border: none; border-radius: 50%; background: linear-gradient(135deg, #ff9800 0%, #f57c00 100%); color: white; font-size: 1.3em; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(245,124,0,0.3); flex-shrink: 0;">🧮</button>
                 <button onclick="window.location.href='tageseinnahmen.html'" title="Tageseinnahmen" style="width: 46px; height: 46px; border: none; border-radius: 50%; background: linear-gradient(135deg, #28a745 0%, #20c997 100%); color: white; font-size: 1.3em; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(40,167,69,0.3); flex-shrink: 0;">💶</button>
                 <button onclick="window.location.href='kassenbuch.html'" title="Kassenbuch" style="width: 46px; height: 46px; border: none; border-radius: 50%; background: linear-gradient(135deg, #333 0%, #555 100%); color: white; font-size: 1.3em; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(0,0,0,0.3); flex-shrink: 0;">🧾</button>
+                <button onclick="window.location.href='beleg-hochladen.html'" title="Beleg fotografieren" style="width: 46px; height: 46px; border: none; border-radius: 50%; background: linear-gradient(135deg, #e17055 0%, #d63031 100%); color: white; font-size: 1.3em; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(214,48,49,0.3); flex-shrink: 0;">📸</button>
                 <button onclick="window.location.href='steuerreport.html'" title="Steuerreport" style="width: 46px; height: 46px; border: none; border-radius: 50%; background: linear-gradient(135deg, #f39c12 0%, #f7b733 100%); color: white; font-size: 1.3em; cursor: pointer; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(243,156,18,0.3); flex-shrink: 0;">📊</button>
                 <a href="dashboard.html" class="btn btn-primary" style="text-decoration: none; display: inline-block; padding: 12px 24px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 8px; font-weight: 600; transition: all 0.3s;">💰 Dashboard</a>
                 <div id="firebaseStatus" title="Verbinde..." style="display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex-shrink: 0;">
@@ -4693,6 +4704,9 @@
                         <button type="button" class="card-button chat" onclick="openEmailChat('${booking.id}')">
                             💬 Chat-Verlauf
                         </button>
+                        ${reviewEligible(booking) ? `<button type="button" class="card-button review${booking.reviewRequestSent ? ' done' : ''}" onclick="event.stopPropagation(); openReviewRequest('${booking.id}')" title="${booking.reviewRequestSent ? 'Bewertung schon angefragt am ' + (booking.reviewRequestSentDate || '') : 'Kunden um eine Google-Bewertung bitten'}">
+                            ⭐ ${booking.reviewRequestSent ? 'Bewertung angefragt ✓' : 'Bewertung anfragen'}
+                        </button>` : ''}
                     </div>
                 `;
 
@@ -6717,6 +6731,78 @@
                 const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&authuser=eisfavorit@gmail.com&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
                 window.open(gmailUrl, '_blank');
             }
+        }
+
+        // ---------- ⭐ Bewertung anfragen ----------
+        const GOOGLE_REVIEW_LINK = 'https://www.google.com/maps?cid=3902340462103007003';
+
+        // Knopf erscheint ab dem Tag nach dem Event, solange es nicht
+        // storniert ist / nur eine Anfrage war.
+        function reviewEligible(booking) {
+            if (!booking || !booking.date) return false;
+            if (/storniert|abgesagt|anfrage|angebot/i.test(booking.status || '')) return false;
+            const d = parseDate(booking.date);
+            if (!d || d.getTime() <= 0) return false;
+            const today = new Date(); today.setHours(0, 0, 0, 0);
+            return d < today;
+        }
+
+        function reviewMessage(booking) {
+            const name = booking.company || booking.name || '';
+            return `Hallo ${name},\n\nvielen Dank, dass wir bei Ihrem Event${booking.date ? ' am ' + booking.date : ''} dabei sein durften! Wir hoffen, es hat allen geschmeckt. 🍦\n\n` +
+                `Es würde uns riesig freuen, wenn Sie sich eine Minute Zeit nehmen und uns eine kurze Google-Bewertung hinterlassen:\n${GOOGLE_REVIEW_LINK}\n\n` +
+                `Das hilft uns sehr. Vielen Dank!\nIhr EisFavorite Team – Andrea Agnello`;
+        }
+
+        function waPhone(phone) {
+            let p = String(phone || '').replace(/[^\d+]/g, '');
+            if (p.startsWith('+')) p = p.slice(1);
+            else if (p.startsWith('00')) p = p.slice(2);
+            else if (p.startsWith('0')) p = '49' + p.slice(1);
+            return p;
+        }
+
+        function openReviewRequest(bookingId) {
+            const booking = allBookings.find(b => b.id === bookingId);
+            if (!booking) return;
+            document.getElementById('reviewModal')?.remove();
+            const esc = t => String(t || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            const m = document.createElement('div');
+            m.id = 'reviewModal';
+            m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:center;justify-content:center;padding:15px;';
+            const btn = 'display:block;width:100%;padding:13px;border:none;border-radius:10px;font-weight:700;font-size:1em;color:#fff;cursor:pointer;margin-top:8px;';
+            m.innerHTML = `<div style="background:#fff;color:#222;border-radius:14px;max-width:440px;width:100%;padding:18px;max-height:90vh;overflow:auto;">
+                <h3 style="margin:0 0 6px;">⭐ Bewertung anfragen</h3>
+                <div style="font-size:.9em;color:#666;margin-bottom:8px;">${esc(booking.company || booking.name)}${booking.date ? ' · Event am ' + esc(booking.date) : ''}</div>
+                ${booking.reviewRequestSent ? `<div style="background:#fff3cd;color:#856404;padding:8px 10px;border-radius:8px;font-size:.85em;margin-bottom:8px;">Schon angefragt am ${esc(booking.reviewRequestSentDate || '?')} – nur nochmal senden, wenn nötig.</div>` : ''}
+                <textarea id="reviewText" style="width:100%;box-sizing:border-box;min-height:170px;font-family:inherit;font-size:.9em;padding:10px;border:1px solid #ccc;border-radius:8px;">${esc(reviewMessage(booking))}</textarea>
+                ${booking.phone ? `<button style="${btn}background:#25D366;" onclick="sendReviewRequest('${booking.id}','whatsapp')">💬 Per WhatsApp senden</button>
+                <button style="${btn}background:#4CAF50;" onclick="sendReviewRequest('${booking.id}','sms')">📱 Per SMS senden</button>` : ''}
+                ${booking.email ? `<button style="${btn}background:#667eea;" onclick="sendReviewRequest('${booking.id}','email')">📧 Per E-Mail senden</button>` : ''}
+                ${!booking.phone && !booking.email ? '<div style="color:#c0392b;margin-top:8px;">Keine Telefonnummer und keine E-Mail hinterlegt.</div>' : ''}
+                <button style="${btn}background:#b2bec3;color:#222;" onclick="document.getElementById('reviewModal').remove()">Abbrechen</button>
+                <div style="font-size:.8em;color:#888;margin-top:8px;">Die Nachricht wird erst verschickt, wenn du sie in WhatsApp / SMS / Mail selbst absendest.</div>
+            </div>`;
+            m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+            document.body.appendChild(m);
+        }
+
+        function sendReviewRequest(bookingId, channel) {
+            const booking = allBookings.find(b => b.id === bookingId);
+            if (!booking) return;
+            const text = (document.getElementById('reviewText') || {}).value || reviewMessage(booking);
+            const subject = 'Wie war\'s? Wir freuen uns über Ihre Bewertung! 🍦';
+            if (channel === 'whatsapp') {
+                window.open(`https://wa.me/${waPhone(booking.phone)}?text=${encodeURIComponent(text)}`, '_blank');
+            } else if (channel === 'sms') {
+                window.open(`sms:${booking.phone.replace(/\s/g, '')}?body=${encodeURIComponent(text)}`, '_blank');
+            } else {
+                openEmailCompose(booking.email, subject, text);
+            }
+            const nowDe = new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+            updateBooking(bookingId, { reviewRequestSent: true, reviewRequestSentDate: nowDe, reviewRequestChannel: channel });
+            document.getElementById('reviewModal')?.remove();
+            try { updateStats(); filterAndDisplay(); } catch (e) {}
         }
 
         function send24hReminderSMS(bookingId) {

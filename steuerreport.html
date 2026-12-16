@@ -421,7 +421,9 @@
 
                         <div class="group-label">Auswertungen</div>
                         <a href="#sec-quartal" onclick="closeBurgerMenu()">Quartalsübersicht</a>
+                        <a href="#sec-ust" onclick="closeBurgerMenu()">Umsatzsteuer pro Quartal (ELSTER)</a>
                         <a href="#sec-monat" onclick="closeBurgerMenu()">Monatsübersicht</a>
+                        <a href="#sec-gewerbe" onclick="closeBurgerMenu()">Gewinn pro Monat: Eis / SnackOase</a>
                         <a href="#sec-kategorie" onclick="closeBurgerMenu()">Ausgaben nach Kategorie</a>
 
                         <div class="group-label">Ausgaben im Detail</div>
@@ -574,6 +576,25 @@
             </table>
         </div>
 
+        <h2 class="section-title" id="sec-ust">🧾 Umsatzsteuer pro Quartal (für ELSTER)</h2>
+        <p style="color:#666; font-size:0.9em; margin:-6px 0 10px;">Werte für die Umsatzsteuer-Voranmeldung (EisFavorite, 7 %). Kz 86 = Umsatz netto zu 7 %, Kz 66 = Vorsteuer, Kz 83 = an das Finanzamt zu zahlen (negativ = Erstattung). Bitte vor dem Absenden vom Steuerberater gegenprüfen lassen.</p>
+        <div class="table-wrap">
+            <table id="ustTable" class="summary-table">
+                <thead>
+                    <tr>
+                        <th>Quartal</th>
+                        <th>Einnahmen brutto</th>
+                        <th>Kz 86: Umsatz netto (7 %)</th>
+                        <th>Umsatzsteuer</th>
+                        <th>Kz 66: Vorsteuer</th>
+                        <th>Kz 83: An Finanzamt</th>
+                    </tr>
+                </thead>
+                <tbody id="ustBody"></tbody>
+                <tfoot id="ustFoot" style="font-weight:700;"></tfoot>
+            </table>
+        </div>
+
         <h2 class="section-title" id="sec-monat">Monatsübersicht</h2>
         <div class="table-wrap">
             <table id="monthTable" class="summary-table">
@@ -592,6 +613,27 @@
                 </thead>
                 <tbody id="monthBody"></tbody>
                 <tfoot id="monthFoot" style="font-weight:700;"></tfoot>
+            </table>
+        </div>
+
+        <h2 class="section-title" id="sec-gewerbe">💰 Gewinn pro Monat: Eis / SnackOase</h2>
+        <p style="color:#666; font-size:0.9em; margin:-6px 0 10px;">Getrennt nach deinen zwei Gewerben. Eis = Buchungen, Tageseinnahmen, Kassenbuch und Kontoauszug-Ausgaben ohne SnackOase-Kennzeichnung. SnackOase = im Kontoauszug als „Snack-Oase“ markierte Einnahmen und Ausgaben.</p>
+        <div class="table-wrap">
+            <table id="gewerbeTable" class="summary-table">
+                <thead>
+                    <tr>
+                        <th rowspan="2">Monat</th>
+                        <th colspan="3" style="background:#d4edda; color:#155724;">🍦 Eis</th>
+                        <th colspan="3" style="background:#fff3cd; color:#856404;">🏪 SnackOase</th>
+                        <th rowspan="2">Gewinn gesamt</th>
+                    </tr>
+                    <tr>
+                        <th>Einnahmen</th><th>Ausgaben</th><th>Gewinn</th>
+                        <th>Einnahmen</th><th>Ausgaben</th><th>Gewinn</th>
+                    </tr>
+                </thead>
+                <tbody id="gewerbeBody"></tbody>
+                <tfoot id="gewerbeFoot" style="font-weight:700;"></tfoot>
             </table>
         </div>
 
@@ -963,6 +1005,8 @@
             renderRevenueTable(revenue);
             renderQuarterTable(revenue, allExpenses);
             renderMonthTable(revenue, allExpenses);
+            try { renderUstTable(revenue, allExpenses); } catch (e) { console.error('USt-Tabelle:', e); }
+            try { renderGewerbeTable(revenue, allExpenses); } catch (e) { console.error('Gewerbe-Tabelle:', e); }
             renderKategorieTable(cashExpenses, bankExpenses);
             renderExpensesTable(cashExpenses);
             renderBankQuarterTable(bankExpenses);
@@ -1540,6 +1584,111 @@
                 <td class="amount-cell">${formatEuro(totalGesamt)}</td>
                 <td class="amount-cell">${formatEuro(totalAusgaben)}</td>
                 <td class="amount-cell">${formatEuro(totalGesamt - totalAusgaben)}</td>
+            </tr>`;
+        }
+
+        // Umsatzsteuer pro Quartal - gleiche Rechnung wie die Kennzahl-
+        // Kacheln oben (Einnahmen mit 7 %, Vorsteuer aus Kasse + Bank),
+        // nur je Quartal aufgeteilt, mit den ELSTER-Kennzahlen.
+        function renderUstTable(revenue, expenses) {
+            const keyFn = (dateIso) => {
+                const q = quarterOfDateIso(dateIso);
+                return q ? (dateIso || '').slice(0, 4) + '-Q' + q : null;
+            };
+            const groups = new Map();
+            const ensure = k => { if (!groups.has(k)) groups.set(k, { brutto: 0, exp: [] }); return groups.get(k); };
+            revenue.forEach(e => { const k = keyFn(e.dateIso); if (k) ensure(k).brutto += parseFloat(e.amount) || 0; });
+            expenses.forEach(e => { const k = keyFn(e.dateIso); if (k) ensure(k).exp.push(e); });
+            const keys = Array.from(groups.keys()).sort();
+            const body = document.getElementById('ustBody');
+            const foot = document.getElementById('ustFoot');
+            if (!keys.length) {
+                body.innerHTML = '<tr><td colspan="6" style="text-align:center; color:#888;">Keine Daten im gewählten Zeitraum.</td></tr>';
+                foot.innerHTML = '';
+                return;
+            }
+            const t = { brutto: 0, netto: 0, ust: 0, vst: 0, zahl: 0 };
+            body.innerHTML = keys.map(k => {
+                const g = groups.get(k);
+                const netto = g.brutto / 1.07;
+                const ust = g.brutto - netto;
+                const vst = calcVorsteuer(g.exp);
+                const zahl = ust - vst;
+                t.brutto += g.brutto; t.netto += netto; t.ust += ust; t.vst += vst; t.zahl += zahl;
+                return `<tr>
+                    <td>${quarterLabel(k)}</td>
+                    <td class="amount-cell">${formatEuro(g.brutto)}</td>
+                    <td class="amount-cell">${formatEuro(netto)}</td>
+                    <td class="amount-cell">${formatEuro(ust)}</td>
+                    <td class="amount-cell">${formatEuro(vst)}</td>
+                    <td class="amount-cell" style="color:${zahl >= 0 ? '#c0392b' : '#1e8449'};">${formatEuro(zahl)}</td>
+                </tr>`;
+            }).join('');
+            foot.innerHTML = `<tr>
+                <td>Summe</td>
+                <td class="amount-cell">${formatEuro(t.brutto)}</td>
+                <td class="amount-cell">${formatEuro(t.netto)}</td>
+                <td class="amount-cell">${formatEuro(t.ust)}</td>
+                <td class="amount-cell">${formatEuro(t.vst)}</td>
+                <td class="amount-cell">${formatEuro(t.zahl)}</td>
+            </tr>`;
+        }
+
+        // Gewinn pro Monat getrennt nach Gewerbe. SnackOase-Einnahmen
+        // kommen nur aus dem Kontoauszug (als Snack-Oase markiert), alles
+        // andere ist EisFavorite (siehe entryKunde()).
+        function renderGewerbeTable(revenue, expenses) {
+            const isSnack = e => /snack/i.test(entryKunde(e));
+            const groups = new Map();
+            const ensure = k => { if (!groups.has(k)) groups.set(k, { eE: 0, eA: 0, sE: 0, sA: 0 }); return groups.get(k); };
+            revenue.forEach(e => {
+                const k = (e.dateIso || '').slice(0, 7); if (!k) return;
+                const a = parseFloat(e.amount) || 0;
+                if (isSnack(e)) ensure(k).sE += a; else ensure(k).eE += a;
+            });
+            filterByYearAndQuarter(allKontoauszug.filter(e => e.richtung === 'einnahme' && /snack/i.test(e.kunde || '')))
+                .forEach(e => {
+                    const k = (e.dateIso || '').slice(0, 7); if (!k) return;
+                    ensure(k).sE += Math.abs(parseFloat(e.betrag) || 0);
+                });
+            expenses.forEach(e => {
+                const k = (e.dateIso || '').slice(0, 7); if (!k) return;
+                const a = Math.abs(parseFloat(e.amount) || 0);
+                if (isSnack(e)) ensure(k).sA += a; else ensure(k).eA += a;
+            });
+            const keys = Array.from(groups.keys()).sort();
+            const body = document.getElementById('gewerbeBody');
+            const foot = document.getElementById('gewerbeFoot');
+            if (!keys.length) {
+                body.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#888;">Keine Daten im gewählten Zeitraum.</td></tr>';
+                foot.innerHTML = '';
+                return;
+            }
+            const col = v => `<td class="amount-cell" style="color:${v >= 0 ? '#1e8449' : '#c0392b'}; font-weight:700;">${formatEuro(v)}</td>`;
+            const t = { eE: 0, eA: 0, sE: 0, sA: 0 };
+            body.innerHTML = keys.map(k => {
+                const g = groups.get(k);
+                t.eE += g.eE; t.eA += g.eA; t.sE += g.sE; t.sA += g.sA;
+                return `<tr>
+                    <td>${monthLabel(k)}</td>
+                    <td class="amount-cell">${formatEuro(g.eE)}</td>
+                    <td class="amount-cell">${formatEuro(g.eA)}</td>
+                    ${col(g.eE - g.eA)}
+                    <td class="amount-cell">${formatEuro(g.sE)}</td>
+                    <td class="amount-cell">${formatEuro(g.sA)}</td>
+                    ${col(g.sE - g.sA)}
+                    ${col(g.eE - g.eA + g.sE - g.sA)}
+                </tr>`;
+            }).join('');
+            foot.innerHTML = `<tr>
+                <td>Summe</td>
+                <td class="amount-cell">${formatEuro(t.eE)}</td>
+                <td class="amount-cell">${formatEuro(t.eA)}</td>
+                ${col(t.eE - t.eA)}
+                <td class="amount-cell">${formatEuro(t.sE)}</td>
+                <td class="amount-cell">${formatEuro(t.sA)}</td>
+                ${col(t.sE - t.sA)}
+                ${col(t.eE - t.eA + t.sE - t.sA)}
             </tr>`;
         }
 
